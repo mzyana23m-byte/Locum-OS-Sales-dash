@@ -816,7 +816,9 @@ const CLOSER_MAP = {
 const SETTER_MAP = {
   name:["settername","setternameyourname","name"], date:["dateofeod","date"], dials:["dials"],
   connections:["connections"], qualConvos:["qualifiedconversations","qualifiedconve","qualifiedconvos","qualified"],
-  sets:["sets"], callsBooked:["callsoncalendar","callsoncalend"], showed:["showedcalls","showed"],
+  sets:["sets","totalsets"], totalSets:["totalsets"], organicSets:["organicsets","organicset","organic"],
+  triages:["triages","triagesets","triage"],
+  callsBooked:["callsoncalendar","callsoncalend"], showed:["showedcalls","showed"],
   closedSets:["closedset","closedsets","closed"], cash:["cashcollected","cash"], revenue:["totalrevenue","revenue"],
   rate:["ratetoday","rate"], objection:["whatobjections","objections","objection"], notes:["notesfromtoday","notes"]
 };
@@ -880,7 +882,7 @@ const dmStats = r => ({entries:r.length, leads:sum(r,"leads"), qualConvos:sum(r,
   downsells:sum(r,"downsells"), cash:sum(r,"cash"), revenue:sum(r,"revenue"), newCash:sum(r,"newCash"), rebill:sum(r,"rebill"), rate:avgRate(r)});
 
 const NUMERIC = new Set(["callsBooked","showed","noShows","reschedules","qualified","offers","deposits","closed",
-  "followups","cash","revenue","rate","rebill","newCash","dials","connections","qualConvos","sets","closedSets"]);
+  "followups","cash","revenue","rate","rebill","newCash","dials","connections","qualConvos","sets","closedSets","totalSets","organicSets","triages"]);
 
 function shape(rows,map,numeric){
   if(!rows.length) return [];
@@ -908,7 +910,8 @@ const closerStats = r => ({entries:r.length, callsBooked:sum(r,"callsBooked"), s
   revenue:sum(r,"revenue"), rebill:sum(r,"rebill"), newCash:sum(r,"newCash"), rate:avgRate(r)});
 const setterStats = r => ({entries:r.length, dials:sum(r,"dials"), connections:sum(r,"connections"),
   qualConvos:sum(r,"qualConvos"), sets:sum(r,"sets"), callsBooked:sum(r,"callsBooked"), showed:sum(r,"showed"),
-  closedSets:sum(r,"closedSets"), cash:sum(r,"cash"), revenue:sum(r,"revenue"), newCash:sum(r,"newCash"), rebill:sum(r,"rebill"), rate:avgRate(r)});
+  closedSets:sum(r,"closedSets"), cash:sum(r,"cash"), revenue:sum(r,"revenue"), newCash:sum(r,"newCash"), rebill:sum(r,"rebill"), rate:avgRate(r),
+  organicSets:sum(r,"organicSets"), triages:sum(r,"triages"), unsplit:sum(r,"unsplit")});
 function timeline(rows){
   const by={};
   rows.forEach(r=>{ if(!r._key) return;
@@ -1343,9 +1346,18 @@ function normaliseCash(rows){
   });
 }
 
+// Setter EOD split (added Dec 10 2026): "Sets" became "Total Sets", plus Organic Sets and Triages.
+// Total Sets stays the one number every existing metric uses, so nothing downstream changes.
+function splitSets(r){
+  if(r.totalSets>0) r.sets = r.totalSets;
+  if(!(r.sets>0) && (r.organicSets+r.triages)>0) r.sets = r.organicSets + r.triages;
+  r.unsplit = (r.organicSets+r.triages)>0 ? 0 : (r.sets||0);
+  return r;
+}
+
 function applyData(c,s,p,m,wb){
   S.closer = normaliseCash(shape(toObjects(c), CLOSER_MAP));
-  S.setter = normaliseCash(shape(toObjects(s), SETTER_MAP));
+  S.setter = normaliseCash(shape(toObjects(s), SETTER_MAP)).map(splitSets);
   S.post   = shape(toObjects(p), POST_MAP, POST_NUM)
                .sort((a,b)=> (b._date?b._date.getTime():0) - (a._date?a._date.getTime():0));
   S.dm     = normaliseCash(shape(toObjects(m||SNAPSHOT_DM), DM_MAP, DM_NUM));
@@ -1726,13 +1738,20 @@ function render(){
           stat("Dials","",{n:s1.dials}),
           stat("Connections","",{n:s1.connections}),
           stat("Qualified convos","",{n:s1.qualConvos}),
-          stat("Sets booked","",{n:s1.sets}),
+          stat("Total sets","",{n:s1.sets}),
           stat("Calls on calendar","",{n:s1.callsBooked}),
           stat("Calls showed","",{n:s1.showed}),
           stat("Sets that closed","",{n:s1.closedSets}),
           stat("Cash produced","",{n:s1.newCash, fmt:"money", tone:CO.cyan}),
           stat("Revenue produced","",{n:s1.revenue, fmt:"money"}),
           stat("Avg day rating","—",{n:s1.rate, fmt:"rating", accent:true})
+        ].join("")+`</div>`, false, D()) +
+      card("Sets breakdown", s1.unsplit ? num(s1.unsplit)+" sets from reports before the split was added" : "Total = organic + triages",
+        `<div class="tiles c4">`+[
+          stat("Total sets","",{n:s1.sets, accent:true}),
+          stat("Organic sets","",{n:s1.organicSets, sub:(s1.organicSets+s1.triages)?pct(s1.organicSets,s1.organicSets+s1.triages)+" of split sets":""}),
+          stat("Triages","",{n:s1.triages, sub:(s1.organicSets+s1.triages)?pct(s1.triages,s1.organicSets+s1.triages)+" of split sets":""}),
+          stat("Not split (older reports)","",{n:s1.unsplit})
         ].join("")+`</div>`, false, D()) +
       card("Conversion and cash efficiency","", `<div class="tiles c4">`+[
         stat("Connect rate", pct(s1.connections,s1.dials), {n:pctN(s1.connections,s1.dials), fmt:"pct"}),
@@ -1750,7 +1769,7 @@ function render(){
       </div>` +
       card("Daily reports","", table([...sel].sort((a,b)=>a._key<b._key?1:-1), [
         {k:"_key",h:"Date"},{k:"name",h:"Setter"},{k:"dials",h:"Dials"},{k:"connections",h:"Connects"},
-        {k:"qualConvos",h:"Qualified"},{k:"sets",h:"Sets"},{k:"showed",h:"Showed"},{k:"closedSets",h:"Closed"},
+        {k:"qualConvos",h:"Qualified"},{k:"sets",h:"Total sets"},{k:"organicSets",h:"Organic"},{k:"triages",h:"Triages"},{k:"showed",h:"Showed"},{k:"closedSets",h:"Closed"},
         {k:"cash",h:"Cash",f:r=>money(r.cash)},{k:"rate",h:"Rating"},
         {k:"objection",h:"Objection",wide:true},{k:"notes",h:"Notes",wide:true}
       ]), true, D());
