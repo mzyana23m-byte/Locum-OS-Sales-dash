@@ -911,7 +911,7 @@ const closerStats = r => ({entries:r.length, callsBooked:sum(r,"callsBooked"), s
 const setterStats = r => ({entries:r.length, dials:sum(r,"dials"), connections:sum(r,"connections"),
   qualConvos:sum(r,"qualConvos"), sets:sum(r,"sets"), callsBooked:sum(r,"callsBooked"), showed:sum(r,"showed"),
   closedSets:sum(r,"closedSets"), cash:sum(r,"cash"), revenue:sum(r,"revenue"), newCash:sum(r,"newCash"), rebill:sum(r,"rebill"), rate:avgRate(r),
-  organicSets:sum(r,"organicSets"), triages:sum(r,"triages"), unsplit:sum(r,"unsplit")});
+  organicSets:sum(r,"organicSets"), triages:sum(r,"triages"), unsplit:sum(r,"unsplit"), splitOff:sum(r,"splitOff")});
 function timeline(rows){
   const by={};
   rows.forEach(r=>{ if(!r._key) return;
@@ -1352,6 +1352,7 @@ function splitSets(r){
   if(r.totalSets>0) r.sets = r.totalSets;
   if(!(r.sets>0) && (r.organicSets+r.triages)>0) r.sets = r.organicSets + r.triages;
   r.unsplit = (r.organicSets+r.triages)>0 ? 0 : (r.sets||0);
+  r.splitOff = ((r.organicSets+r.triages)>0 && (r.organicSets+r.triages)!==r.sets) ? 1 : 0;
   return r;
 }
 
@@ -1746,12 +1747,13 @@ function render(){
           stat("Revenue produced","",{n:s1.revenue, fmt:"money"}),
           stat("Avg day rating","—",{n:s1.rate, fmt:"rating", accent:true})
         ].join("")+`</div>`, false, D()) +
-      card("Sets breakdown", s1.unsplit ? num(s1.unsplit)+" sets from reports before the split was added" : "Total = organic + triages",
+      card("Sets breakdown", (s1.splitOff ? "\u26a0 "+s1.splitOff+" report"+(s1.splitOff===1?"":"s")+" where organic + triages \u2260 total \u00b7 " : "") +
+        (s1.unsplit ? num(s1.unsplit)+" sets have no organic / triage breakdown (older reports or left blank)" : "Total = organic + triages"),
         `<div class="tiles c4">`+[
           stat("Total sets","",{n:s1.sets, accent:true}),
           stat("Organic sets","",{n:s1.organicSets, sub:(s1.organicSets+s1.triages)?pct(s1.organicSets,s1.organicSets+s1.triages)+" of split sets":""}),
           stat("Triages","",{n:s1.triages, sub:(s1.organicSets+s1.triages)?pct(s1.triages,s1.organicSets+s1.triages)+" of split sets":""}),
-          stat("Not split (older reports)","",{n:s1.unsplit})
+          stat("Not split","",{n:s1.unsplit, sub:"reports with no organic / triage numbers"})
         ].join("")+`</div>`, false, D()) +
       card("Conversion and cash efficiency","", `<div class="tiles c4">`+[
         stat("Connect rate", pct(s1.connections,s1.dials), {n:pctN(s1.connections,s1.dials), fmt:"pct"}),
