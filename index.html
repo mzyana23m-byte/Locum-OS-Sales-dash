@@ -1559,7 +1559,9 @@ function dealMix(rows){
     by[per]=(by[per]||0)+d;
   });
   const k=v=> v%1000===0 ? "$"+(v/1000)+"k" : "$"+(v/1000).toFixed(1)+"k";
-  const mix=Object.entries(by).sort((a,b)=>b[1]-a[1]||b[0]-a[0]).map(([v,n])=>n+" \u00d7 "+k(+v)).join(" \u00b7 ");
+  const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]||b[0]-a[0]);
+  const rest=ent.slice(3).reduce((a,e)=>a+e[1],0);
+  const mix=ent.slice(0,3).map(([v,n])=>n+" \u00d7 "+k(+v)).join(" \u00b7 ")+(rest?" \u00b7 "+rest+" other":"");
   return {deals, revenue, avg: deals? revenue/deals : null, mix};
 }
 
