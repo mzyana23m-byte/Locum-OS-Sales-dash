@@ -1528,17 +1528,39 @@ function rangeLabel(){
        + new Date(S.to+"T00:00:00").toLocaleDateString([], {day:"numeric", month:"short"});
 }
 
+// One deal is anything from about 55% to 130% of the standard price: $5K, $7,999 / $8K (2K x 4)
+// and $10K (2.5K x 4) all count as one. Only rows that can't be single deals get flagged.
 function priceCheck(rows){
-  const price = S.dealPrice || 7999, tol = 0.12;
-  return rows.filter(r=>{
+  const price = S.dealPrice || 7999, lo = price*0.55, hi = price*1.3;
+  const out = [];
+  rows.forEach(r=>{
     const deals = (r.closed||0) + (r.deposits||0);
-    if(!deals || !(r.revenue>0)) return false;
+    if(!deals && r.revenue>0){ out.push({key:r._key, name:r.name, deals:0, revenue:r.revenue, per:0,
+      why:money(r.revenue)+" revenue with no close or deposit (probably a rebill typed into revenue)"}); return; }
+    if(!deals || !(r.revenue>0)) return;
     const per = r.revenue/deals;
-    return Math.abs(per - price)/price > tol && Math.abs(per - price*2)/(price*2) > tol;
-  }).map(r=>{
-    const deals = (r.closed||0)+(r.deposits||0);
-    return {key:r._key, name:r.name, deals, revenue:r.revenue, per:r.revenue/deals};
+    if(per > hi) out.push({key:r._key, name:r.name, deals, revenue:r.revenue, per,
+      why:deals+" close"+(deals===1?"":"s")+" but "+money(r.revenue)+" revenue, likely more deals than logged"});
+    else if(per < lo) out.push({key:r._key, name:r.name, deals, revenue:r.revenue, per,
+      why:deals+" close"+(deals===1?"":"s")+" for "+money(r.revenue)+", likely a rebill or a deposit counted as a close"});
   });
+  return out;
+}
+
+// Average deal size only counts revenue from rows that logged a close or deposit,
+// and shows the mix of deal sizes behind it so the average can be checked by eye.
+function dealMix(rows){
+  let deals=0, revenue=0; const by={};
+  rows.forEach(r=>{
+    const d=(r.closed||0)+(r.deposits||0);
+    if(!d || !(r.revenue>0)) return;
+    deals+=d; revenue+=r.revenue;
+    const per=Math.round((r.revenue/d)/500)*500;
+    by[per]=(by[per]||0)+d;
+  });
+  const k=v=> v%1000===0 ? "$"+(v/1000)+"k" : "$"+(v/1000).toFixed(1)+"k";
+  const mix=Object.entries(by).sort((a,b)=>b[1]-a[1]||b[0]-a[0]).map(([v,n])=>n+" \u00d7 "+k(+v)).join(" \u00b7 ");
+  return {deals, revenue, avg: deals? revenue/deals : null, mix};
 }
 
 function headline(title, figs){
@@ -1612,18 +1634,18 @@ function render(){
       (latest ? card("Most recent call", ago(latest._date), `<div class="calls" style="margin:-16px -19px -19px">${callRow(latest)}</div>`, false, D()) : "") +
       forecastCard(cIn, D(), true) +
       card("Detail \u2014 " + rangeLabel(), "", `<div class="tiles c4">`+[
-        stat("Avg deal size","",{n:cs.deals?cs.revenue/cs.deals:0, fmt:"money"}),
+        (()=>{ const dm=dealMix(cIn); return stat("Avg deal size","",{n:dm.avg||0, fmt:"money", sub:dm.mix}); })(),
         stat("Still owed on these deals","",{n:Math.max(0,cs.revenue-cs.newCash), fmt:"money", tone:CO.amber}),
         stat("Rebills expected in "+M.curName,"",{n:rebillsNow, fmt:"money", tone:CO.violet}),
         stat("Of those, still to land","",{n:Math.max(0,rebillsNow-rebillLogged), fmt:"money"})
       ].join("")+`</div>
       <div class="goal">
         <label>Standard deal price <input class="goalin tnum" id="dealPrice" type="number" min="1" step="1" value="${S.dealPrice}"></label>
-        <span class="note">A deposit books the full contract value into revenue, so deals written counts closes plus deposits.</span>
+        <span class="note">A deposit books the full contract value into revenue, so deals written counts closes plus deposits. $5K, $8K and $10K deals each count as one deal.</span>
       </div>
       ${(()=>{ const odd = priceCheck(cIn); return odd.length ? `<div class="collkey"><span style="color:${CO.coral}">
-        ${odd.length} day${odd.length===1?"":"s"} where revenue doesn't divide into your deal price \u2014 probably more deals than were counted:
-        ${odd.map(o=>esc(o._key||o.key)+" ("+o.name+", "+o.deals+" written, "+money(o.per)+" each)").join("; ")}</span></div>` : ""; })()}`,
+        ${odd.length} row${odd.length===1?"":"s"} in the Closer EOD sheet to check:
+        ${odd.map(o=>esc(o._key||o.key)+" "+esc(o.name)+": "+esc(o.why)).join("; ")}</span></div>` : ""; })()}`,
       false, D()) +
       card("Pipeline, first dial to signed","Setter activity feeding closer results", funnel([
         {label:"Dials",value:ss.dials},{label:"Connections",value:ss.connections},
@@ -1702,7 +1724,7 @@ function render(){
         stat("Cash per call booked", c1.callsBooked?money2(c1.newCash/c1.callsBooked):"—", {n:c1.callsBooked?c1.newCash/c1.callsBooked:null, fmt:"money2"}),
         stat("Cash per call showed", c1.showed?money2(c1.newCash/c1.showed):"—", {n:c1.showed?c1.newCash/c1.showed:null, fmt:"money2"}),
         stat("Cash per deal written", c1.deals?money2(c1.newCash/c1.deals):"—", {n:c1.deals?c1.newCash/c1.deals:null, fmt:"money2"}),
-        stat("Avg deal size", c1.deals?money2(c1.revenue/c1.deals):"—", {n:c1.deals?c1.revenue/c1.deals:null, fmt:"money2"}),
+        (()=>{ const dm=dealMix(sel); return stat("Avg deal size", "\u2014", {n:dm.avg, fmt:"money2", sub:dm.mix}); })(),
         stat("Cash collection rate", pct(c1.newCash,c1.revenue), {n:pctN(c1.newCash,c1.revenue), fmt:"pct"})
       ].join("")+`</div>`, false, D()) +
       `<div class="two">
