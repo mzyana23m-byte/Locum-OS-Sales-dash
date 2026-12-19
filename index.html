@@ -2257,18 +2257,18 @@ function setterBoard(sIn, dmIn){
 }
 function closerList(cIn){
   return namesOf(S.closer).map(n=>({name:n, ...closerStats(cIn.filter(r=>r.name===n))}))
-    .filter(r=>r.closed||r.showed||r.cash).sort((a,b)=>(b.revenue-a.revenue)||(b.newCash-a.newCash))
-    .map(r=>({name:r.name, v:r.revenue,
-      sub: num(r.deals)+" deal"+(r.deals===1?"":"s")+" · "+money(r.newCash)+" cash",
-      sub2: num(r.showed)+" showed · "+pct(r.closed,r.showed)+" close rate · AOV "+(r.deals?money(r.newCash/r.deals):"—")}));
+    .filter(r=>r.closed||r.showed||r.cash).sort((a,b)=>(b.newCash-a.newCash)||(b.revenue-a.revenue))
+    .map(r=>({name:r.name, v:r.newCash,
+      sub: money(r.newCash)+" cash · "+num(r.deals)+" deal"+(r.deals===1?"":"s"),
+      sub2: money(r.revenue)+" signed · "+num(r.showed)+" showed · "+pct(r.closed,r.showed)+" close rate · AOV "+(r.deals?money(r.newCash/r.deals):"—")}));
 }
 function closerBoard(cIn){
   const list=closerList(cIn);
-  return `<div class="three">${card("Closer leaderboard","Revenue signed · "+rangeLabel(), podium(list), false, 0)}
-    ${card("Ranking","Revenue signed · bar is share of the leader", ranking(list, money), false, 0)}</div>`;
+  return `<div class="three">${card("Closer leaderboard","Cash collected · "+rangeLabel(), podium(list), false, 0)}
+    ${card("Ranking","Cash collected on new deals · bar is share of the leader", ranking(list, money), false, 0)}</div>`;
 }
 function closerMini(cIn, delay){
-  return card("Closers","Revenue signed · "+rangeLabel(), ranking(closerList(cIn), money), false, delay);
+  return card("Closers","Cash collected · "+rangeLabel(), ranking(closerList(cIn), money), false, delay);
 }
 function latestCloses(cIn, pIn){
   const used=new Set();
