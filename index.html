@@ -2603,7 +2603,7 @@ function render(){
         stat("Avg day rating", "—", {n:avgRate([...cIn,...sIn]), fmt:"rating", accent:true})
       ].join("")+`</div>`, false, D()) +
       `<div class="two">
-        ${card("Cash by closer","", bars(board,"cash",CO.cyan,money), false, D())}
+        ${card("Cash by closer","New-deal cash · rebills not included", bars([...board].sort((a,b)=>(b.newCash||0)-(a.newCash||0)),"newCash",CO.cyan,money), false, D())}
         ${card("Sets by setter","", bars(sboard,"sets",CO.amber,num), false, D())}
       </div>` +
       `<div class="two">
