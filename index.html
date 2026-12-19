@@ -1622,10 +1622,26 @@ const POST_MAP = {
 function isWebinar(r){
   const em = (r.lead||"").toLowerCase().trim();
   if(em && S.regEmails && S.regEmails.has(em)) return true;   // matched a registrant
+  return leadSource(r)==="Webinar";
+}
+// Lead source from the post-call form. The newer "Where did this lead come from?" answer wins;
+// older rows fall back to the yes/no webinar question. If Tally ever writes old yes/no answers
+// under the new header, "yes" still reads as Webinar.
+const SOURCES = ["Email","SMS","Instagram","VSL","Webinar"];
+function leadSource(r){
   const s = norm(r.source||"");
-  if(s) return s.includes("webinar");
+  if(s){
+    if(s.includes("webinar") || s==="yes" || s==="y" || s==="true") return "Webinar";
+    if(s.includes("email")) return "Email";
+    if(s.includes("sms") || s.includes("text")) return "SMS";
+    if(s.includes("insta") || s==="ig") return "Instagram";
+    if(s.includes("vsl")) return "VSL";
+    if(s==="no" || s==="n" || s==="false") { /* old yes/no answer: fall through */ }
+    else return "Other";
+  }
   const w = norm(r.webinar||"");
-  return w==="yes" || w==="true" || w==="1" || w==="y";
+  if(w==="yes" || w==="true" || w==="1" || w==="y") return "Webinar";
+  return "Not tagged";
 }
 const isNoShow = r => { const s = norm(r.status||""); return s.includes("noshow") || s.includes("didntshow"); };
 function callStats(rows){
@@ -2319,11 +2335,41 @@ function repBar(label,names,current,attr){
     ["All",...names].map(n=>`<button class="rep${current===n?" on":""}" data-${attr}="${esc(n)}">${esc(n)}</button>`).join("")+
     `</div>`;
 }
+function sourceRows(rows){
+  const names = SOURCES.concat(["Other","Not tagged"]);
+  return names.map(name=>{ const g = rows.filter(r=>leadSource(r)===name);
+    return {name, value:g.length, st:callStats(g)}; })
+    .filter(x=> SOURCES.includes(x.name) || x.value>0);
+}
+function sourceCard(rows, D){
+  const R = sourceRows(rows);
+  const tagged = rows.filter(r=>leadSource(r)!=="Not tagged").length;
+  const tr = R.map(x=>`<tr><td>${esc(x.name)}</td>
+      <td class="tnum" style="text-align:right">${x.st.booked}</td>
+      <td class="tnum" style="text-align:right">${x.st.showed}</td>
+      <td class="tnum" style="text-align:right">${x.st.closes}</td>
+      <td class="tnum" style="text-align:right">${pct(x.st.closes,x.st.showed)}</td>
+      <td class="tnum" style="text-align:right">${money(x.st.cash)}</td>
+      <td class="tnum" style="text-align:right">${money(x.st.revenue)}</td></tr>`).join("");
+  return `<div class="two">
+    ${card("Where leads came from", tagged+" of "+rows.length+" calls tagged",
+      `<div class="tiles c5">`+SOURCES.map(n=>{ const x=R.find(y=>y.name===n);
+        return stat(n, "", {n:x?x.value:0, sub:(x&&x.st.closes? x.st.closes+" closed":"")}); }).join("")+`</div>`, false, D())}
+    ${card("Lead source mix","",'<div id="chSrc"></div>', false, D())}
+  </div>` +
+  card("Results by lead source", "Close rate is closes out of calls that showed",
+      `<div class="scroll"><table><thead><tr><th>Source</th>
+        <th style="text-align:right">Calls</th><th style="text-align:right">Showed</th>
+        <th style="text-align:right">Closed</th><th style="text-align:right">Close rate on shows</th>
+        <th style="text-align:right">Cash collected</th><th style="text-align:right">Revenue</th></tr></thead>
+        <tbody>${tr}</tbody></table></div>`, false, D());
+}
 function callRow(r){
   return `<div class="call">
     <div class="when">${esc(ago(r._date))}</div>
     <div>
-      <div class="who">${esc(r.name||"—")} <span class="pill ${pillClass(r.status)}">${esc((r.status||"—").trim())}</span></div>
+      <div class="who">${esc(r.name||"—")} <span class="pill ${pillClass(r.status)}">${esc((r.status||"—").trim())}</span>${
+        leadSource(r)!=="Not tagged"?` <span class="pill other">${esc(leadSource(r))}</span>`:""}</div>
       <div class="lead">${esc(r.lead||"")}</div>
       ${r.summary?`<div class="sum">${esc(r.summary)}</div>`:""}
       ${linkify(r.rec)}
@@ -2772,10 +2818,12 @@ function render(){
           statusCounts(sel).map(o=>({name:o.name, cash:sum(sel.filter(r=>r.status===o.name),"cash")})),
           "cash", CO.cyan, money), false, D())}
       </div>` +
+      sourceCard(sel, D) +
       card("Every call, newest first", sel.length+" calls",
         `<div class="calls">${sel.map(callRow).join("") || '<div class="empty">No calls in this range.</div>'}</div>`,
         true, D());
     after.push(()=>donut(document.getElementById("ch3"), statusCounts(sel)));
+    after.push(()=>{ const b=document.getElementById("chSrc"); if(b) donut(b, sourceRows(sel).filter(x=>x.value>0)); });
   }
 
   if(S.tab==="webinar"){
